@@ -1,6 +1,5 @@
 package io.github.ssforu.pin4u.features.recommendations.application;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.ssforu.pin4u.features.places.domain.Place;
 import io.github.ssforu.pin4u.features.places.infra.PlaceRepository;
 import io.github.ssforu.pin4u.features.recommendations.domain.RecommendationNote;
@@ -32,7 +31,6 @@ public class RecommendationServiceImpl implements RecommendationService {
     private final PlaceRepository placeRepository;
     private final RequestPlaceAggregateRepository aggregateRepository;
     private final RecommendationNoteRepository noteRepository;
-    private final ObjectMapper om;
     private final int stationRadiusM;
 
     public RecommendationServiceImpl(
@@ -41,7 +39,6 @@ public class RecommendationServiceImpl implements RecommendationService {
             PlaceRepository placeRepository,
             RequestPlaceAggregateRepository aggregateRepository,
             RecommendationNoteRepository noteRepository,
-            ObjectMapper om,
             @Value("${app.search.stationRadiusM:1500}") int stationRadiusM
     ) {
         this.requestRepository = requestRepository;
@@ -49,9 +46,11 @@ public class RecommendationServiceImpl implements RecommendationService {
         this.placeRepository = placeRepository;
         this.aggregateRepository = aggregateRepository;
         this.noteRepository = noteRepository;
-        this.om = om;
         this.stationRadiusM = stationRadiusM;
     }
+
+    private record Pending(Place place, RecommendationDtos.SubmitItem item,
+                           String nickname, List<String> tags, UUID guestId) {}
 
     @Override
     @Transactional
@@ -72,6 +71,7 @@ public class RecommendationServiceImpl implements RecommendationService {
         // 1) 외부ID 후보 확장 (원문 + 정규화 후보)
         Set<String> expandedExtIds = new LinkedHashSet<>();
         for (RecommendationDtos.SubmitItem it : req.getItems()) {
+            if (it == null) continue;
             String raw = safeTrim(it.getExternalId());
             if (raw == null) continue;
             expandedExtIds.add(raw);
@@ -85,9 +85,15 @@ public class RecommendationServiceImpl implements RecommendationService {
                 .collect(Collectors.toMap(Place::getExternalId, p -> p, (a, b) -> a));
 
         RecommendationDtos.SubmitResponse out = new RecommendationDtos.SubmitResponse();
+        List<Pending> pending = new ArrayList<>();
         int saved = 0, conflicts = 0, outOfRadius = 0, notFound = 0, invalid = 0;
 
         for (RecommendationDtos.SubmitItem it : req.getItems()) {
+            if (it == null) {
+                out.getInvalid().add(new RecommendationDtos.InvalidItem(null, Map.of("item", "required")));
+                invalid++;
+                continue;
+            }
             String externalId = safeTrim(it.getExternalId());
             Map<String, String> invalidDetails = new LinkedHashMap<>();
 
@@ -152,51 +158,31 @@ public class RecommendationServiceImpl implements RecommendationService {
                 continue;
             }
 
-            Long placeId = place.getId();
+            pending.add(new Pending(place, it, nickname, tags, guestUuid));
+        }
 
-            // 집계행 upsert: 없으면 INSERT, 있으면 원자적 UPDATE
-            // ON CONFLICT로 ux_req_place 위반 시 500 대신 정상 처리
-            RequestPlaceAggregate agg = aggregateRepository
-                    .findByRequestIdAndPlaceId(slug, placeId)
-                    .orElse(null);
+        // 반대 순서로 들어온 묶음도 같은 순서로 잠근다. 응답은 제출 순서를 유지한다.
+        Map<Long, RequestPlaceAggregate> aggregates = new HashMap<>();
+        pending.stream().map(p -> p.place().getId()).distinct().sorted().forEach(placeId -> {
+            aggregateRepository.insertIfAbsent(slug, placeId);
+            aggregates.put(placeId, aggregateRepository.lockByRequestAndPlace(slug, placeId));
+        });
 
-            if (agg == null) {
-                agg = new RequestPlaceAggregate(slug, placeId);
-                try {
-                    agg = aggregateRepository.save(agg);
-                } catch (org.springframework.dao.DataIntegrityViolationException e) {
-                    // 동시 INSERT 경합 — 이미 생성된 행 재조회
-                    agg = aggregateRepository.findByRequestIdAndPlaceId(slug, placeId).orElseThrow();
-                }
-            }
-
-            if (noteRepository.existsByRpaIdAndGuestId(agg.getId(), guestUuid)) {
-                out.getConflicts().add(new RecommendationDtos.SimpleItem(place.getExternalId()));
+        for (Pending p : pending) {
+            RequestPlaceAggregate agg = aggregates.get(p.place().getId());
+            if (noteRepository.existsByRpaIdAndGuestId(agg.getId(), p.guestId())) {
+                out.getConflicts().add(new RecommendationDtos.SimpleItem(p.place().getExternalId()));
                 conflicts++;
                 continue;
             }
 
-            // 원자적 UPDATE: recommended_count = recommended_count + 1
-            // read-modify-write 패턴의 갱신 유실을 SQL 레벨에서 방지
-            aggregateRepository.atomicIncrementCount(slug, placeId);
-            // 후속 로직에서 최신 상태가 필요하므로 재조회
-            agg = aggregateRepository.findByRequestIdAndPlaceId(slug, placeId).orElseThrow();
-
-            boolean imageIsPublic = (it.getImageIsPublic() == null) ? true : it.getImageIsPublic();
-
-            RecommendationNote note = new RecommendationNote(
-                    agg.getId(),
-                    nickname,
-                    msg,
-                    img,
-                    imageIsPublic,
-                    tags,
-                    guestUuid,
-                    OffsetDateTime.now()
-            );
-            noteRepository.save(note);
-
-            out.getSaved().add(new RecommendationDtos.SavedItem(place.getExternalId(), agg.getRecommendedCount()));
+            var item = p.item();
+            noteRepository.save(new RecommendationNote(
+                    agg.getId(), p.nickname(), item.getRecommendMessage(), item.getImageUrl(),
+                    !Boolean.FALSE.equals(item.getImageIsPublic()), p.tags(), p.guestId(), OffsetDateTime.now()
+            ));
+            agg.increaseCount();
+            out.getSaved().add(new RecommendationDtos.SavedItem(p.place().getExternalId(), agg.getRecommendedCount()));
             saved++;
         }
 
@@ -265,7 +251,13 @@ public class RecommendationServiceImpl implements RecommendationService {
     }
 
     private UUID parseUuid(String s) {
-        try { return UUID.fromString(s); } catch (Exception e) { return null; }
+        if (s == null || s.length() != 36) return null;
+        try {
+            UUID parsed = UUID.fromString(s);
+            return parsed.toString().equalsIgnoreCase(s) ? parsed : null;
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
     }
 
     private static Double parseCoord(Object v) {

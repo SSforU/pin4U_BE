@@ -11,7 +11,6 @@ import java.util.NoSuchElementException;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -49,21 +48,14 @@ public class RecommendationController {
                     ApiResponse.error("NOT_FOUND", e.getMessage(),
                             java.util.Map.of("slug", slug)));
 
-        } catch (DataIntegrityViolationException e) {
-            String msg = (e.getMostSpecificCause() != null)
-                    ? e.getMostSpecificCause().getMessage() : e.getMessage();
-            log.error("DB upsert failed: {}", msg, e);
-            return ResponseEntity.internalServerError().body(
-                    ApiResponse.error("INTERNAL_ERROR", "db upsert failed: " + msg, null));
-
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(
-                    ApiResponse.error("VALIDATION_ERROR", e.getMessage(), null));
+                    ApiResponse.error("VALIDATION_ERROR", "invalid recommendation", null));
 
         } catch (Exception e) {
-            log.error("Unexpected error", e);
+            log.error("Recommendation submission failed ({})", e.getClass().getSimpleName());
             return ResponseEntity.internalServerError().body(
-                    ApiResponse.error("INTERNAL_ERROR", "db upsert failed", null));
+                    ApiResponse.error("INTERNAL_ERROR", "recommendation save failed", null));
         }
     }
 }
