@@ -79,12 +79,10 @@ public class RequestServiceImpl implements RequestService {
             }
 
             // 이미 그룹에 요청들이 있다면 모두 동일 역이어야 함
-            List<Request> existing = requestRepository.findAllByGroupId(g.getId());
-            if (!existing.isEmpty()) {
-                String existingCode = existing.get(0).getStationCode();
-                if (existingCode != null && !existingCode.equals(normalizedCode)) {
-                    throw new IllegalArgumentException("group must use a single station");
-                }
+            String existingCode = requestRepository.findFirstByGroupIdOrderByCreatedAtAscIdAsc(g.getId())
+                    .map(Request::getStationCode).orElse(null);
+            if (existingCode != null && !existingCode.equals(normalizedCode)) {
+                throw new IllegalArgumentException("group must use a single station");
             }
             groupId = g.getId();        // ✅ 저장 전에 group_id 세팅
         }

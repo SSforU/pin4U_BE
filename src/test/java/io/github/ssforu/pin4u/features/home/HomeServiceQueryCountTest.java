@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.ssforu.pin4u.TestcontainersConfiguration;
 import io.github.ssforu.pin4u.features.home.application.HomeService;
+import io.github.ssforu.pin4u.features.requests.infra.RequestRepository;
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.SessionFactory;
 import org.hibernate.stat.Statistics;
@@ -15,6 +16,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
 
 @Tag("integration")
 @SpringBootTest(properties = {
@@ -32,6 +34,9 @@ class HomeServiceQueryCountTest {
     @Autowired
     private JdbcTemplate jdbc;
 
+    @Autowired
+    private RequestRepository requests;
+
     private Statistics stats;
 
     @BeforeEach
@@ -46,15 +51,13 @@ class HomeServiceQueryCountTest {
                 "INSERT INTO users (id, nickname, preference_text, created_at, updated_at) "
                         + "VALUES (999, 'test-user', 'test', now(), now()) ON CONFLICT (id) DO NOTHING");
 
-        jdbc.execute("""
-                INSERT INTO stations (code, name, line, lat, lng) VALUES
-                ('S0101', '강남', '2호선', 37.4979, 127.0276),
-                ('S0102', '역삼', '2호선', 37.5007, 127.0365)
-                """);
-
         for (int i = 1; i <= 20; i++) {
             String slug = "test-slug-" + i;
-            String stCode = i % 2 == 0 ? "S0101" : "S0102";
+            String stCode = "S" + (1000 + i);
+            jdbc.update("""
+                    INSERT INTO stations (code, name, line, lat, lng)
+                    VALUES (?, ?, '2호선', 37.4979, 127.0276)
+                    """, stCode, "테스트역" + i);
             jdbc.update(
                     "INSERT INTO requests (slug, station_code, owner_user_id, request_message, created_at) "
                             + "VALUES (?, ?, ?, ?, now())",
@@ -63,17 +66,29 @@ class HomeServiceQueryCountTest {
     }
 
     @Test
-    @DisplayName("요청 20건 조회 시 쿼리 수가 10개 이하 (N+1 없음)")
-    void dashboard_20requests_queryCountBelow10() {
+    @DisplayName("서로 다른 역 20개가 있는 개인 지도도 다섯 번만 조회한다")
+    void dashboardLoadsAllStationsInOneQuery() {
         stats.clear();
+        var response = homeService.dashboard(999L);
+        assertThat(response.items()).hasSize(20);
+        assertThat(response.items()).extracting(item -> item.station_name()).doesNotContainNull().doesNotHaveDuplicates();
+        assertThat(stats.getPrepareStatementCount()).isEqualTo(5);
+    }
 
-        homeService.dashboard(999L);
-
-        long queryCount = stats.getQueryExecutionCount() + stats.getEntityLoadCount();
-        long prepareCount = stats.getPrepareStatementCount();
-
-        assertThat(prepareCount)
-                .as("요청 20건에 대해 prepared statement 10개 이하 (N+1 방지)")
-                .isLessThanOrEqualTo(10);
+    @Test
+    @Transactional
+    void representativeLoadsOnlyTheEarliestRequest() {
+        var id = jdbc.queryForObject("""
+                INSERT INTO groups (slug,name,owner_user_id) VALUES ('query-it','테스트 그룹',999) RETURNING id
+                """, Long.class);
+        jdbc.update("""
+                UPDATE requests SET group_id=?, station_code='S1001',
+                    created_at=CASE WHEN slug='test-slug-18' THEN now()-interval '1 day' ELSE now() END
+                WHERE owner_user_id=999
+                """, id);
+        stats.clear();
+        var first = requests.findFirstByGroupIdOrderByCreatedAtAscIdAsc(id).orElseThrow();
+        assertThat(first.getSlug()).isEqualTo("test-slug-18");
+        assertThat(stats.getEntityLoadCount()).isOne();
     }
 }
