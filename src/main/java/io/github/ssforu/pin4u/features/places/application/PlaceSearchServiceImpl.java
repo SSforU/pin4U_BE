@@ -17,7 +17,6 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 @Service
@@ -50,7 +49,6 @@ public class PlaceSearchServiceImpl implements PlaceSearchService {
     }
 
     @Override
-    @Transactional // write 허용(places upsert 포함)
     public PlaceDtos.SearchResponse search(String stationCode, String q, Integer limit) {
         // 0) limit 정규화 (1~50만 허용, 아니면 topN 사용)
         final int size = (limit != null && limit >= 1 && limit <= 50) ? limit : topN;

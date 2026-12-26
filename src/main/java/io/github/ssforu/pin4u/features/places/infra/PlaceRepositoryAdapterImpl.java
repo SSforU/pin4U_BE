@@ -1,61 +1,53 @@
-// src/main/java/io/github/ssforu/pin4u/features/places/infra/PlaceRepositoryAdapterImpl.java
 package io.github.ssforu.pin4u.features.places.infra;
 
-import io.github.ssforu.pin4u.features.places.domain.KakaoPayload;
-import io.github.ssforu.pin4u.features.places.domain.Place;
-import java.time.OffsetDateTime;
+import io.github.ssforu.pin4u.features.places.domain.KakaoPayload.Document;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Repository
+@RequiredArgsConstructor
 public class PlaceRepositoryAdapterImpl {
-    private final PlaceRepository placeRepository;
+    private final JdbcTemplate jdbc;
 
-    public PlaceRepositoryAdapterImpl(PlaceRepository placeRepository) {
-        this.placeRepository = placeRepository;
-    }
+    private static final String UPSERT = """
+            INSERT INTO places (external_id, place_name, category_group_code, category_group_name,
+                category_name, phone, address_name, road_address_name, x, y, place_url, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now(), now())
+            ON CONFLICT (external_id) DO UPDATE SET
+                place_name = excluded.place_name,
+                category_group_code = excluded.category_group_code,
+                category_group_name = excluded.category_group_name,
+                category_name = excluded.category_name,
+                phone = excluded.phone,
+                address_name = excluded.address_name,
+                road_address_name = excluded.road_address_name,
+                x = excluded.x, y = excluded.y,
+                place_url = excluded.place_url,
+                updated_at = excluded.updated_at
+            """;
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void upsertFromKakao(List<KakaoPayload.Document> docs) {
-        OffsetDateTime now = OffsetDateTime.now();
-        for (KakaoPayload.Document d : docs) {
-            String externalId = "kakao:" + d.id();
+    public void upsertFromKakao(List<Document> docs) {
+        if (docs.isEmpty()) return;
 
-            Place p = placeRepository.findByExternalId(externalId).orElseGet(() ->
-                    Place.builder()
-                            .externalId(externalId)
-                            .placeName(safe(d.place_name()))
-                            .categoryGroupCode(safe(d.category_group_code()))   // ★ 추가
-                            .categoryGroupName(safe(d.category_group_name()))   // ★ 추가
-                            .categoryName(safe(d.category_name()))
-                            .phone(safe(d.phone()))
-                            .addressName(safe(d.address_name()))                // ★ 추가
-                            .roadAddressName(safe(d.road_address_name()))
-                            .x(d.x()) // 문자열 그대로
-                            .y(d.y()) // 문자열 그대로
-                            .placeUrl(safe(d.place_url()))
-                            .createdAt(now)
-                            .updatedAt(now)
-                            .build()
-            );
-
-            // 항상 최신값으로 갱신
-            p.setPlaceName(safe(d.place_name()));
-            p.setCategoryGroupCode(safe(d.category_group_code()));   // ★ 추가
-            p.setCategoryGroupName(safe(d.category_group_name()));   // ★ 추가
-            p.setCategoryName(safe(d.category_name()));
-            p.setPhone(safe(d.phone()));
-            p.setAddressName(safe(d.address_name()));                // ★ 추가
-            p.setRoadAddressName(safe(d.road_address_name()));
-            p.setX(d.x());
-            p.setY(d.y());
-            p.setPlaceUrl(safe(d.place_url()));
-            p.setUpdatedAt(now);
-
-            placeRepository.save(p);
-        }
+        // 같은 장소는 마지막 결과를 쓰고, 동시 검색도 같은 외부 ID 순서로 잠근다.
+        Map<String, Document> unique = new TreeMap<>();
+        for (Document doc : docs) unique.put("kakao:" + doc.id(), doc);
+        var rows = unique.entrySet().stream().map(entry -> {
+            Document d = entry.getValue();
+            return new Object[]{
+                    entry.getKey(), safe(d.place_name()), safe(d.category_group_code()),
+                    safe(d.category_group_name()), safe(d.category_name()), safe(d.phone()),
+                    safe(d.address_name()), safe(d.road_address_name()), d.x(), d.y(), safe(d.place_url())
+            };
+        }).toList();
+        jdbc.batchUpdate(UPSERT, rows);
     }
 
     private static String safe(String s) {
