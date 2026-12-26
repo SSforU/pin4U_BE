@@ -32,3 +32,13 @@ out_*.json
 .idea/
 *.iml
 .DS_Store
+.env.*
+!.env.example
+!.env.sample
+*.p12
+*.pfx
+*.key
+*.jks
+*.keystore
+src/main/resources/application-local.yaml
+src/main/resources/application-secret.y*ml
