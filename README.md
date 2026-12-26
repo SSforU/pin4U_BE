@@ -57,7 +57,7 @@
 
 ### 로컬에서 검증하기
 
-JDK 17과 Docker가 필요합니다. 먼저 저장소 루트에서 CI와 같은 검사를 실행합니다.
+JDK 17과 Docker가 필요합니다. 통합 테스트는 Docker API 1.44를 기본값으로 사용하며 다른 버전이 필요하면 `DOCKER_API_VERSION`으로 지정합니다. 먼저 저장소 루트에서 CI와 같은 검사를 실행합니다.
 
 ```bash
 ./gradlew spotlessCheck build integrationTest jacocoTestReport
