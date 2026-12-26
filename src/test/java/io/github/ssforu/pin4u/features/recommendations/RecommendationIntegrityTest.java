@@ -80,7 +80,8 @@ class RecommendationIntegrityTest {
     @Test
     void invalidAndRepeatedItemsAreClassifiedSeparately() throws Exception {
         var valid = item(data.first(), UUID.randomUUID());
-        var result = submit(Arrays.asList(valid, valid, null, item(data.first(), "1-1-1-1-1"),
+        jdbc.update("UPDATE places SET y='37.6' WHERE external_id=?", data.second());
+        var result = submit(Arrays.asList(valid, valid, null, item(data.second(), UUID.randomUUID()), item(data.first(), "1-1-1-1-1"),
                 Map.of("external_id", data.first(), "recommender_nickname", "테스트",
                         "guest_id", UUID.randomUUID(), "tags", List.of("맛집")),
                 item("kakao:absent", UUID.randomUUID())));
@@ -88,6 +89,7 @@ class RecommendationIntegrityTest {
         assertThat(result.at("/totals/conflicts").asInt()).isOne();
         assertThat(result.at("/totals/invalid").asInt()).isEqualTo(3);
         assertThat(result.at("/totals/not_found").asInt()).isOne();
+        assertThat(result.at("/totals/out_of_radius").asInt()).isOne();
         checkCounts(data.first(), 1);
     }
 
