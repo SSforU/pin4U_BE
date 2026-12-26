@@ -39,6 +39,6 @@ public class AsyncConfig implements AsyncConfigurer {
     @Override
     public AsyncUncaughtExceptionHandler getAsyncUncaughtExceptionHandler() {
         return (throwable, method, params) ->
-                log.error("Async method {} failed: {}", method.getName(), throwable.getMessage(), throwable);
+                log.error("Async method {} failed: {}", method.getName(), throwable.getClass().getSimpleName());
     }
 }

@@ -16,6 +16,7 @@ public class StationServiceImpl implements StationService {
     @Override
     public SearchResponse search(String q, int limit) {
         String key = normalizeKey(q);
+        if (key.length() > 100) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "q too long");
         if (key.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "q is required");
         if (limit < 1 || limit > 50) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "limit must be between 1 and 50");
 

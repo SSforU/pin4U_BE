@@ -40,6 +40,10 @@ public class RecommendationController {
                         ApiResponse.error("VALIDATION_ERROR", "items must not be empty",
                                 java.util.Map.of("items", "required")));
             }
+            if (body.getItems().size() > 50) {
+                return ResponseEntity.badRequest().body(
+                        ApiResponse.error("VALIDATION_ERROR", "at most 50 items", null));
+            }
             var resp = service.submit(slug, body);
             return ResponseEntity.ok(ApiResponse.success(resp));
 

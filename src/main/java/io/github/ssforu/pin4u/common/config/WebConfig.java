@@ -1,8 +1,10 @@
 package io.github.ssforu.pin4u.common.config;
 
 import io.github.ssforu.pin4u.common.resolver.LoginUserArgumentResolver;
+import java.util.Arrays;
 import java.util.List;
 import org.apache.catalina.filters.RateLimitFilter;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
@@ -15,7 +17,10 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 @Configuration
 public class WebConfig implements WebMvcConfigurer {
 
-    private final LoginUserArgumentResolver loginUserArgumentResolver; // 추가
+    private final LoginUserArgumentResolver loginUserArgumentResolver;
+
+    @Value("${app.cors.allowed-origins:http://localhost:5173,https://localhost:5173,http://localhost:5175,https://localhost:5175,https://pin4-u-fe.vercel.app,https://ss4u-pin4u.store,https://www.ss4u-pin4u.store}")
+    private String[] allowedOrigins;
 
     public WebConfig(LoginUserArgumentResolver loginUserArgumentResolver) { // 생성자 주입 추가
         this.loginUserArgumentResolver = loginUserArgumentResolver;
@@ -28,23 +33,11 @@ public class WebConfig implements WebMvcConfigurer {
 
     @Override
     public void addCorsMappings(CorsRegistry registry) {
+        if (Arrays.stream(allowedOrigins).anyMatch(origin -> origin.contains("*"))) {
+            throw new IllegalArgumentException("CORS requires exact origins");
+        }
         registry.addMapping("/**")
-                // 프리뷰까지 안정적으로 허용하기 위해 allowedOriginPatterns 사용
-                .allowedOriginPatterns(
-                        // 로컬
-                        "http://localhost:5173",
-                        "https://localhost:5173",
-                        "http://localhost:5175",
-                        "https://localhost:5175",
-                        // Vercel 프로덕션
-                        "https://pin4-u-fe.vercel.app",
-                        // Vercel 프리뷰(브랜치/PR)
-                        "https://pin4-u-fe-*.vercel.app",
-                        // 서비스 커스텀 도메인(웹앱)
-                        "https://ss4u-pin4u.store",
-                        "https://www.ss4u-pin4u.store"
-                        // ※ API 자신(https://api.ss4u-...)은 요청 Origin이 아니므로 보통 불필요
-                )
+                .allowedOrigins(allowedOrigins)
                 .allowedMethods("GET","POST","PUT","DELETE","PATCH","OPTIONS")
                 .allowedHeaders("*")
                 .allowCredentials(true);

@@ -34,7 +34,7 @@ springdoc:
 
 app:
   auth:
-    hmac-secret: ${AUTH_HMAC_SECRET:local-dev-only-secret-do-not-use-in-production!!}
+    hmac-secret: ${AUTH_HMAC_SECRET}
   s3:
     bucket: ss4u-pin4u-bucket
     region: ap-northeast-2

@@ -10,9 +10,6 @@ import org.springframework.data.repository.query.Param;
 public interface RequestRepository extends JpaRepository<Request, Long> {
     Optional<Request> findBySlug(String slug);
 
-    // 목록 화면 정렬 — created_at 역정렬
-    List<Request> findAllByOrderByCreatedAtDesc();
-
     // 홈 대시보드: 내 요청(전체)
     List<Request> findAllByOwnerUserIdOrderByCreatedAtDesc(Long ownerUserId);
 

@@ -63,6 +63,9 @@ public class PlaceSearchServiceImpl implements PlaceSearchService {
             if (!StringUtils.hasText(station)) details.put("station", "required");
             throw new ApiException(ApiErrorCode.BAD_REQUEST, "invalid request", details);
         }
+        if (station.length() > 20 || keyword.length() > 100) {
+            throw new ApiException(ApiErrorCode.BAD_REQUEST, "search input too long", Map.of());
+        }
 
         // 2) 역 조회
         var st = stationRepository.findByCode(station)

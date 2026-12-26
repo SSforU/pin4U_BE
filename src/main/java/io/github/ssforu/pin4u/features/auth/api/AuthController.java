@@ -40,7 +40,7 @@ public class AuthController {
     @PostMapping("/kakao/login")
     public ResponseEntity<AuthDtos.LoginResponse> login(@RequestBody AuthDtos.KakaoLoginRequest body,
                                                         HttpServletResponse res) {
-        if (body == null || body.accessToken() == null || body.accessToken().isBlank()) {
+        if (body == null || body.accessToken() == null || body.accessToken().isBlank() || body.accessToken().length() > 4096) {
             throw new IllegalArgumentException("access_token_required");
         }
 

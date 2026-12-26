@@ -73,7 +73,7 @@ public class RecommendationServiceImpl implements RecommendationService {
         for (RecommendationDtos.SubmitItem it : req.getItems()) {
             if (it == null) continue;
             String raw = safeTrim(it.getExternalId());
-            if (raw == null) continue;
+            if (raw == null || raw.length() > 100) continue;
             expandedExtIds.add(raw);
             for (String cand : normalizeCandidates(raw)) {
                 expandedExtIds.add(cand);
@@ -100,6 +100,9 @@ public class RecommendationServiceImpl implements RecommendationService {
             // 3) 검증 완화: null/blank만 거부 + 허용 패턴 최소 점검
             if (externalId == null || externalId.isBlank()) {
                 invalidDetails.put("external_id", "required");
+            } else if (externalId.length() > 100) {
+                invalidDetails.put("external_id", "max_length_100");
+                externalId = null;
             } else if (!looksLikeSupportedExternalId(externalId)) {
                 invalidDetails.put("external_id", "invalid_format");
             }

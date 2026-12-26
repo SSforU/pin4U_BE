@@ -38,7 +38,7 @@ public class AuthTokenProvider {
     }
 
     public Optional<Long> validateToken(String token) {
-        if (token == null || token.isBlank()) return Optional.empty();
+        if (token == null || token.length() > 128 || token.isBlank()) return Optional.empty();
 
         String[] parts = token.split("\\.", 3);
         if (parts.length != 3) return Optional.empty();
@@ -47,7 +47,7 @@ public class AuthTokenProvider {
             long uid = Long.parseLong(parts[0]);
             long expires = Long.parseLong(parts[1]);
 
-            if (Instant.now().getEpochSecond() > expires) return Optional.empty();
+            if (uid <= 0 || Instant.now().getEpochSecond() >= expires) return Optional.empty();
 
             String expected = sign(parts[0] + "." + parts[1]);
             if (!constantTimeEquals(expected, parts[2])) return Optional.empty();

@@ -62,7 +62,7 @@ public class KakaoSearchAdapterImpl implements KakaoSearchPort {
     @SuppressWarnings("unused")
     private List<KakaoPayload.Document> keywordSearchFallback(
             BigDecimal lat, BigDecimal lng, String query, int radiusM, int size, Throwable t) {
-        log.warn("[Kakao] search fallback for query='{}': {}", query, t.getMessage());
+        log.warn("[Kakao] search fallback ({})", t.getClass().getSimpleName());
         return List.of();
     }
 }

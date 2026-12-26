@@ -68,7 +68,7 @@ public class AiKeywordServiceImpl implements AiKeywordService {
                     .retrieve()
                     .bodyToMono(Map.class)
                     .onErrorResume(e -> {
-                        log.warn("[AI] OpenAI keyword call failed: {}", e.getMessage());
+                        log.warn("[AI] OpenAI keyword call failed: {}", e.getClass().getSimpleName());
                         return Mono.empty();
                     })
                     .blockOptional()
@@ -78,7 +78,7 @@ public class AiKeywordServiceImpl implements AiKeywordService {
             if (out.isEmpty()) return heuristicFallback(message);
             return out;
         } catch (Exception e) {
-            log.warn("[AI] keyword extract fail: {}", e.toString());
+            log.warn("[AI] keyword extract fail: {}", e.getClass().getSimpleName());
             return heuristicFallback(message);
         }
     }
@@ -111,7 +111,7 @@ public class AiKeywordServiceImpl implements AiKeywordService {
 
     @SuppressWarnings("unused")
     private List<String> extractTop2Fallback(String message, Throwable t) {
-        log.warn("[AI] keyword extraction circuit open, falling back to heuristic: {}", t.getMessage());
+        log.warn("[AI] keyword extraction circuit open, falling back to heuristic: {}", t.getClass().getSimpleName());
         return heuristicFallback(message);
     }
 
