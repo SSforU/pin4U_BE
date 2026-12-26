@@ -7,7 +7,58 @@
 
 > 검토 기준은 `main`의 `72157ec`입니다. 추천 등록과 장소 요약은 서로 다른 경로입니다. 아래 실험은 로컬 서버와 임시 DB, 모의 AI 서버에서 수행했습니다.
 
-[주요 변경](#main에서-달라진-점) · [추천 규칙](#추천을-저장하는-순서) · [요약 상태와 복구](#요약이-실행되는-시점) · [홈과 검색](#홈과-검색에서-줄인-반복-작업) · [재현 방법](#로컬에서-검증하기) · [병합 전 검토](#병합-전-확인할-사항)
+[공통 보안 점검](#공통-보안-점검) · [주요 변경](#main에서-달라진-점) · [추천 규칙](#추천을-저장하는-순서) · [요약 상태와 복구](#요약이-실행되는-시점) · [홈과 검색](#홈과-검색에서-줄인-반복-작업) · [재현 방법](#로컬에서-검증하기) · [병합 전 검토](#병합-전-확인할-사항)
+
+### 요청은 어디까지 공개되나요?
+
+**내 지도 목록**과 **친구에게 보낸 공유 링크**는 접근 조건이 다릅니다. 로그인한 사용자가 목록을 열면 그 사용자가 만든 요청만 조회합니다. 공유받은 사람은 기존처럼 링크의 지도 상세를 볼 수 있습니다. 삭제는 요청을 만든 사람만 할 수 있습니다.
+
+```mermaid
+flowchart TD
+    A["브라우저 요청"] --> B["출처와 본문 크기 확인"]
+    B --> C{"어떤 기능인가요?"}
+    C -->|"공유 링크"| D["요청 상세 조회"]
+    C -->|"목록, 프로필, 추천, 생성, 삭제"| E{"서명한 쿠키가 유효한가요?"}
+    E -->|"아니요"| F["401 로그인 필요"]
+    E -->|"예"| G["로그인한 사용자 ID 확정"]
+    G --> H["목록은 내 요청만 조회"]
+    G --> I["삭제할 때 소유자 확인"]
+    G --> J["추천 항목 검증과 중복 확인"]
+    J --> K[("PostgreSQL에 노트와 집계 저장")]
+    G --> L["요청 생성과 요약 작업 등록"]
+    L --> M["커밋 후 요약할 장소 확인"]
+    M -->|"대상 있음"| N["외부 호출과 결과 검증"]
+    M -->|"대상 없음"| O["SKIPPED"]
+```
+
+### 공통 보안 점검
+
+| 점검할 질문 | 적용한 기준 | 검토할 코드 |
+| --- | --- | --- |
+| 누가 접근하나요? | `GET /api/requests`는 로그인한 사람의 요청만 보여 줍니다. 예전 프로필 주소 `/api/user`와 `/api/user/1`도 쿠키의 사용자만 반환합니다. | [사용자 식별](src/main/java/io/github/ssforu/pin4u/common/resolver/LoginUserArgumentResolver.java), [요청 목록과 삭제](src/main/java/io/github/ssforu/pin4u/features/requests/api/RequestController.java) |
+| 어떤 입력까지 처리하나요? | JSON 본문은 256 KiB까지 읽습니다. 크기 헤더가 없어도 같은 한도를 적용합니다. 추천은 한 번에 50개, 장소 ID는 100자, 요청 메모는 500자, 검색어는 100자까지 받습니다. | [본문 크기 확인](src/main/java/io/github/ssforu/pin4u/common/config/RequestBodyLimit.java), [추천 등록](src/main/java/io/github/ssforu/pin4u/features/recommendations/api/RecommendationController.java) |
+| 비밀과 기록은 어떻게 관리하나요? | 공용 기본 서명 키를 제거했습니다. 외부 검색어, 외부 응답 원문, DB 예외 내용을 해당 오류 응답에 싣지 않고 진단에는 상태나 예외 종류를 사용합니다. | [서명 검증](src/main/java/io/github/ssforu/pin4u/common/auth/AuthTokenProvider.java), [오류 처리](src/main/java/io/github/ssforu/pin4u/common/exception/GlobalExceptionHandler.java) |
+| 오류와 응답은 어떻게 처리하나요? | 잘못된 JSON은 400, 큰 본문은 413입니다. API 응답에 `no-store`, `nosniff`, `no-referrer`를 설정해 저장, 형식 추측, 이전 주소 전달을 제한합니다. 쿠키를 허용하는 브라우저 출처는 전체 주소로 등록합니다. | [응답 필터](src/main/java/io/github/ssforu/pin4u/common/config/ApiResponseFilter.java), [브라우저 출처](src/main/java/io/github/ssforu/pin4u/common/config/WebConfig.java) |
+| 어디까지 자동 검증했나요? | 서로 다른 테스트 계정, 공개 링크, 입력 한도, 외부 오류 대역을 검사했습니다. 브라우저의 출처 검사만으로 인증을 대신할 수 없습니다. 운영 프록시, 실제 소셜 로그인과 쿠키 전달은 별도 확인 대상입니다. | [API 경계 테스트](src/test/java/io/github/ssforu/pin4u/features/ApiBoundaryTest.java) |
+
+#### 설정과 호환성
+
+- 서버를 직접 실행할 때는 `AUTH_HMAC_SECRET`에 32자 이상의 무작위 키를 주입하세요. 기존 서명 키가 바뀌면 이전 로그인 쿠키는 사용할 수 없습니다. 자동 테스트와 아래 k6 스크립트는 자체 키를 사용합니다.
+- `APP_CORS_ALLOWED_ORIGINS`는 쉼표로 구분한 정확한 웹 주소 목록입니다. 설정하면 기본 목록을 대체합니다. 프리뷰 사이트도 필요한 주소만 추가하세요. 별표를 포함한 설정은 시작할 때 거부합니다.
+- `/api/me`와 `/api/auth/me`는 비로그인 시 기존처럼 204를 반환합니다. 목록과 예전 프로필 주소의 비로그인 요청은 401이므로 프론트엔드의 로그인 안내를 확인하세요.
+- [CI](.github/workflows/ci.yml)는 저장소 읽기 권한만 사용하며 체크아웃한 자격 증명을 남기지 않습니다. 기존 Gradle 9.0.0 래퍼의 JAR을 [공식 체크섬](https://gradle.org/release-checksums/)과 대조하고 [새 배포 파일 다운로드에 사용할 SHA-256](gradle/wrapper/gradle-wrapper.properties)을 고정했습니다. `.gitignore`는 로컬 키 파일 실수를 줄이는 장치이며 이미 추적되는 파일에는 적용되지 않습니다.
+
+#### 보안 테스트에서 확인할 결과
+
+```bash
+./gradlew integrationTest --tests '*ApiBoundaryTest'
+```
+
+1. 로그인 전에는 목록이 401이고, 요청을 만들지 않은 두 번째 계정의 목록은 빈 배열입니다. 같은 계정으로 다른 사람의 요청을 삭제하면 403입니다. 공개 링크의 상세 조회는 200입니다.
+2. 추천 51개를 보내면 400, 본문 262,145바이트는 413, 잘못된 JSON은 400입니다. 세 경우 모두 해당 요청의 집계 행은 0개입니다.
+3. 등록된 주소에서는 본인 프로필이 200으로 응답합니다. 등록하지 않은 테스트 주소에는 403을 반환합니다. 외부 서비스의 503 응답에서는 내부 문구가 사라지고 오류 코드 `UPSTREAM_ERROR`만 분류에 사용됩니다.
+
+JDK 17에서 기존 테스트를 포함해 단위 테스트 28건과 PostgreSQL 통합 테스트 32건이 통과했습니다. 처음 실행할 때는 의존성 다운로드와 Docker 준비 시간이 더 필요할 수 있습니다.
 
 ### main에서 달라진 점
 
