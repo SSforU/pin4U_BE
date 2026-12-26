@@ -13,7 +13,7 @@ import lombok.Setter;
 @NoArgsConstructor
 public class AiSummaryJob {
 
-    public enum Status { PENDING, RUNNING, SUCCEEDED, FAILED }
+    public enum Status { PENDING, RUNNING, SUCCEEDED, FAILED, SKIPPED }
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

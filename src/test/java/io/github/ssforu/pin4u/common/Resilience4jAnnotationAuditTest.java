@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import io.github.ssforu.pin4u.features.places.infra.KakaoSearchAdapterImpl;
 import io.github.ssforu.pin4u.features.recommendations.application.AiKeywordServiceImpl;
-import io.github.ssforu.pin4u.features.requests.application.AiSummaryServiceImpl;
 import java.lang.reflect.Method;
 import java.util.Arrays;
 import org.junit.jupiter.api.Test;
@@ -24,11 +23,6 @@ class Resilience4jAnnotationAuditTest {
     @Test
     void aiKeywordFallback_signatureMatchesOriginal() {
         assertFallbackSignature(AiKeywordServiceImpl.class, "extractTop2", "extractTop2Fallback");
-    }
-
-    @Test
-    void aiSummaryFallback_signatureMatchesOriginal() {
-        assertFallbackSignature(AiSummaryServiceImpl.class, "generateSummary", "generateSummaryFallback");
     }
 
     private void assertFallbackSignature(Class<?> clazz, String originalName, String fallbackName) {

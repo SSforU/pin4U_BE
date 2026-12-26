@@ -14,8 +14,20 @@ public interface RequestPlaceAggregateRepository extends JpaRepository<RequestPl
 
     Optional<RequestPlaceAggregate> findByRequestIdAndPlaceId(String requestId, Long placeId);
 
-    // [Theme 2] 요청에 포함된 모든 장소 조회 (요약 생성 대상)
-    List<RequestPlaceAggregate> findAllByRequestId(String requestId);
+    interface SummaryTarget {
+        Long getPlaceId();
+        String getPlaceName();
+        String getCategoryName();
+    }
+
+    @Query("""
+            select p.id as placeId, p.placeName as placeName, p.categoryName as categoryName
+              from RequestPlaceAggregate a join Place p on a.placeId = p.id
+             where a.requestId = :requestId
+               and not exists (select s.id from PlaceSummary s where s.id = p.id)
+             order by p.id
+            """)
+    List<SummaryTarget> findMissingSummaries(@Param("requestId") String requestId);
 
     interface SumRow {
         String getRequestId();
