@@ -106,6 +106,37 @@ JDK 17에서 기존 테스트를 포함해 단위 테스트 28건과 PostgreSQL 
 
 **수동 복구**가 필요한 경우 대상과 재호출 비용을 확인한 뒤 AI가 활성화된 검증 환경에서 `APP_AI_RECOVERY_SLUG`에 한 요청의 slug만 지정하고 앱을 시작합니다. 기본값은 비어 있습니다. 한 번 실행한 뒤 설정을 해제하세요. `PENDING`, `FAILED`, 30분 이상 멈춘 `RUNNING`만 대상이고 최초 실행을 포함해 세 번까지 허용합니다. 성공한 장소는 건너뛰고 이전 작업이 늦게 끝나도 새 상태를 덮어쓸 수 없습니다. 실제 AI 키 없이 아래 통합 테스트로 복구 흐름을 확인할 수 있습니다.
 
+#### 복구가 시작된 뒤 먼저 끝난 작업의 결과는 어떻게 되나요?
+
+예를 들어 두 번째 요약 작업이 오래 걸려 세 번째 작업이 같은 요청을 이어받았다고 가정합니다. 두 번째 호출이 먼저 돌아와도 지금 요약할 권한은 세 번째 작업에 있습니다. 이전에는 마지막에 **작업 상태**를 바꿀 때만 시도 번호를 확인했습니다. 장소마다 첫 본문을 보존하는 구조라서, 두 번째 작업이 먼저 쓴 본문이 그대로 남을 수 있었습니다.
+
+```mermaid
+sequenceDiagram
+    participant Old as 이전 작업 2
+    participant DB as PostgreSQL
+    participant New as 복구 작업 3
+    New->>DB: 30분 이상 멈춘 요청 인수
+    Old->>DB: 실행 2로 요약 저장 시도
+    DB-->>Old: 현재 실행 번호 불일치로 저장 거절
+    New->>DB: 실행 3 확인과 장소 요약 저장
+    DB-->>New: 본문 한 건 확정
+```
+
+[작업 실행기](src/main/java/io/github/ssforu/pin4u/features/requests/application/AiSummaryWorker.java)가 인수한 번호를 [저장 단계](src/main/java/io/github/ssforu/pin4u/features/requests/application/AiSummaryTxHelper.java)까지 전달합니다. 저장할 때 요청, 실행 번호와 `RUNNING` 상태가 일치하는 작업 행만 잠급니다. 이 짧은 트랜잭션에서 장소 요약을 쓰므로 확인과 저장 사이에 다른 작업이 인수할 수 없습니다. 이전 실행이 저장을 거절당하면 남은 장소 호출도 그만둡니다.
+
+| PostgreSQL에서 두 작업의 반환 순서 제어 | 이전 코드 | 변경 후 |
+| --- | --- | --- |
+| 이전 실행의 응답이 먼저 도착 | 복구 중 이전 본문 1건 저장 | 이전 본문 0건, 이후 현재 본문 1건 |
+| 현재 실행의 응답이 먼저 도착 | 현재 본문 1건 | 현재 본문 1건 유지 |
+
+[두 순서의 재현 검사](src/test/java/io/github/ssforu/pin4u/features/requests/SummaryPipelineTest.java)는 첫 실행을 실패시킨 뒤 두 번째 실행의 시각을 31분 전으로 조정합니다. 두 작업이 모두 외부 응답을 기다리는 시점에서 반환 순서를 바꿉니다. 변경 전 두 경우 중 한 경우가 실패했고 변경 후 두 경우 모두 저장된 문구와 작업 상태를 확인했습니다. JDK 17에서 단위 28건, PostgreSQL 통합 34건이 통과했습니다.
+
+```bash
+./gradlew integrationTest --tests '*SummaryPipelineTest.onlyCurrentAttemptMaySaveTheSummary'
+```
+
+저장할 장소마다 작업 행을 읽고 잠그는 비용이 생깁니다. 외부 응답을 기다릴 때는 잠금을 잡지 않습니다. 이미 요청한 외부 호출의 비용은 남고, 서로 다른 요청이 같은 장소를 요약하면 기존처럼 먼저 저장된 문구를 유지합니다.
+
 ### 홈과 검색에서 줄인 반복 작업
 
 추천 저장과 별도로 홈, 그룹 지도, 역 검색, 카카오 장소 검색을 확인했습니다. 아래 수치는 동일한 PostgreSQL 테스트 데이터로 비교한 결과입니다. SQL을 준비한 횟수는 Hibernate 통계로 세었고, 응답 시간은 비교하지 않았습니다.
