@@ -79,12 +79,10 @@ public class RequestServiceImpl implements RequestService {
             }
 
             // 이미 그룹에 요청들이 있다면 모두 동일 역이어야 함
-            List<Request> existing = requestRepository.findAllByGroupId(g.getId());
-            if (!existing.isEmpty()) {
-                String existingCode = existing.get(0).getStationCode();
-                if (existingCode != null && !existingCode.equals(normalizedCode)) {
-                    throw new IllegalArgumentException("group must use a single station");
-                }
+            String existingCode = requestRepository.findFirstByGroupIdOrderByCreatedAtAscIdAsc(g.getId())
+                    .map(Request::getStationCode).orElse(null);
+            if (existingCode != null && !existingCode.equals(normalizedCode)) {
+                throw new IllegalArgumentException("group must use a single station");
             }
             groupId = g.getId();        // ✅ 저장 전에 group_id 세팅
         }
@@ -133,8 +131,8 @@ public class RequestServiceImpl implements RequestService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<RequestDtos.ListItem> list() {
-        final List<Request> requests = requestRepository.findAllByOrderByCreatedAtDesc();
+    public List<RequestDtos.ListItem> list(Long ownerUserId) {
+        final List<Request> requests = requestRepository.findAllByOwnerUserIdOrderByCreatedAtDesc(ownerUserId);
 
         final List<String> codes = requests.stream()
                 .map(Request::getStationCode)
@@ -201,7 +199,7 @@ public class RequestServiceImpl implements RequestService {
         String s = raw.trim();
 
         if (LEGACY_ALIAS.containsKey(s)) {
-            return ensureExistsOrThrow(LEGACY_ALIAS.get(s), raw);
+            return ensureExistsOrThrow(LEGACY_ALIAS.get(s));
         }
 
         Optional<Station> byExact = stationRepository.findByCode(s);
@@ -213,7 +211,7 @@ public class RequestServiceImpl implements RequestService {
             String codeFromJson = extract(CODE_P, json);
             if (codeFromJson != null) {
                 if (LEGACY_ALIAS.containsKey(codeFromJson)) {
-                    return ensureExistsOrThrow(LEGACY_ALIAS.get(codeFromJson), raw);
+                    return ensureExistsOrThrow(LEGACY_ALIAS.get(codeFromJson));
                 }
                 Optional<Station> byJsonCode = stationRepository.findByCode(codeFromJson);
                 if (byJsonCode.isPresent()) return byJsonCode.get().getCode();
@@ -232,25 +230,25 @@ public class RequestServiceImpl implements RequestService {
                 }
             }
 
-            throw new IllegalArgumentException("invalid station_code: " + raw);
+            throw new IllegalArgumentException("invalid station_code");
         }
 
         if (LEGACY_CODE_P.matcher(s).matches()) {
             if (LEGACY_ALIAS.containsKey(s)) {
-                return ensureExistsOrThrow(LEGACY_ALIAS.get(s), raw);
+                return ensureExistsOrThrow(LEGACY_ALIAS.get(s));
             }
             Optional<Station> byLegacyAsCode = stationRepository.findByCode(s);
             if (byLegacyAsCode.isPresent()) return byLegacyAsCode.get().getCode();
-            throw new IllegalArgumentException("invalid station_code: " + raw);
+            throw new IllegalArgumentException("invalid station_code");
         }
 
-        throw new IllegalArgumentException("invalid station_code: " + raw);
+        throw new IllegalArgumentException("invalid station_code");
     }
 
-    private String ensureExistsOrThrow(String code, String raw) {
+    private String ensureExistsOrThrow(String code) {
         Optional<Station> st = stationRepository.findByCode(code);
         if (st.isPresent()) return st.get().getCode();
-        throw new IllegalArgumentException("invalid station_code: " + raw);
+        throw new IllegalArgumentException("invalid station_code");
     }
 
     private String trimQuotesIfNeeded(String s) {

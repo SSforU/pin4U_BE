@@ -33,14 +33,12 @@ public class HomeService {
                 requests.findAllByOwnerUserIdAndGroupIdIsNullOrderByCreatedAtDesc(me)
         ).orElseGet(List::of);
 
-        // 역 정보: 코드별 1회 조회 후 캐시
-        Map<String, Station> stByCode = new HashMap<>();
-        for (Request r : rows) {
-            String code = r.getStationCode();
-            if (code != null && !code.isBlank()) {
-                stByCode.computeIfAbsent(code, c -> stations.findByCode(c).orElse(null));
-            }
-        }
+        // 역이 모두 달라도 개인 지도에 필요한 역 정보는 한 번에 가져온다.
+        List<String> codes = rows.stream().map(Request::getStationCode)
+                .filter(code -> code != null && !code.isBlank()).distinct().toList();
+        Map<String, Station> stByCode = codes.isEmpty() ? Map.of()
+                : stations.findAllByCodeIn(codes).stream()
+                        .collect(Collectors.toMap(Station::getCode, station -> station));
 
         // 추천 수 집계: 배치 1회 호출로 O(N) → O(1)
         List<String> slugs = rows.stream().map(Request::getSlug).toList();

@@ -43,10 +43,10 @@ public class RequestController {
         }
     }
 
-    @Operation(summary = "요청 목록")
+    @Operation(summary = "내 요청 목록", security = @SecurityRequirement(name = "uidCookie"))
     @GetMapping
-    public ApiResponse<Map<String, Object>> list() {
-        List<RequestDtos.ListItem> items = requestService.list();
+    public ApiResponse<Map<String, Object>> list(@LoginUser(required = true) Long me) {
+        List<RequestDtos.ListItem> items = requestService.list(me);
         Map<String, Object> data = Map.of("items", items);
         return ApiResponse.success(data);
     }

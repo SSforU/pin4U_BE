@@ -1,12 +1,10 @@
 package io.github.ssforu.pin4u.features.requests.application;
 
-import io.github.ssforu.pin4u.features.places.domain.Place;
-import io.github.ssforu.pin4u.features.places.domain.PlaceSummary;
-import io.github.ssforu.pin4u.features.places.infra.PlaceRepository;
 import io.github.ssforu.pin4u.features.places.infra.PlaceSummaryRepository;
+import io.github.ssforu.pin4u.features.requests.domain.AiSummaryJob;
+import io.github.ssforu.pin4u.features.requests.infra.AiSummaryJobRepository;
 import io.github.ssforu.pin4u.features.requests.infra.RequestPlaceAggregateRepository;
 import java.util.List;
-import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,36 +23,25 @@ import org.springframework.transaction.annotation.Transactional;
 public class AiSummaryTxHelper {
 
     private final RequestPlaceAggregateRepository rpaRepository;
-    private final PlaceRepository placeRepository;
     private final PlaceSummaryRepository placeSummaryRepository;
+    private final AiSummaryJobRepository jobs;
 
     public record Target(Long placeId, String placeName, String categoryName) {}
 
     @Transactional(readOnly = true)
     public List<Target> loadTargets(String requestSlug) {
-        var aggregates = rpaRepository.findAllByRequestId(requestSlug);
-        return aggregates.stream()
-                .filter(agg -> !placeSummaryRepository.existsById(agg.getPlaceId()))
-                .map(agg -> {
-                    Optional<Place> place = placeRepository.findById(agg.getPlaceId());
-                    return place.map(p -> new Target(p.getId(), p.getPlaceName(), p.getCategoryName()))
-                            .orElse(null);
-                })
-                .filter(t -> t != null)
+        return rpaRepository.findMissingSummaries(requestSlug).stream()
+                .map(p -> new Target(p.getPlaceId(), p.getPlaceName(), p.getCategoryName()))
                 .toList();
     }
 
     @Transactional
-    public void saveSummary(Long placeId, String summaryText) {
-        placeRepository.findById(placeId).ifPresent(place -> {
-            if (!placeSummaryRepository.existsById(placeId)) {
-                PlaceSummary summary = PlaceSummary.builder()
-                        .place(place)
-                        .summaryText(summaryText)
-                        .evidence("AI Generated based on basic info")
-                        .build();
-                placeSummaryRepository.save(summary);
-            }
-        });
+    public boolean saveSummary(String slug, int attempt, Long placeId, String summaryText) {
+        // 확인 직후 복구 작업이 같은 행을 다시 선점하지 못하도록 저장이 끝날 때까지만 잠근다.
+        if (jobs.findByRequestSlugAndStatusAndAttempts(slug, AiSummaryJob.Status.RUNNING, attempt).isEmpty()) {
+            return false;
+        }
+        placeSummaryRepository.insertIfAbsent(placeId, summaryText);
+        return true;
     }
 }

@@ -9,7 +9,7 @@ public interface RequestService {
 
     RequestDtos.ListItem get(String slug);
 
-    List<RequestDtos.ListItem> list();
+    List<RequestDtos.ListItem> list(Long ownerUserId);
 
     enum DeleteResult { OK, NOT_OWNER, NOT_FOUND }
 

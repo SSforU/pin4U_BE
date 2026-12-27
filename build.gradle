@@ -85,6 +85,8 @@ tasks.named('test') {
 
 tasks.register('integrationTest', Test) {
     description = 'Runs integration tests requiring Docker (Testcontainers)'
+    // CI의 Docker 엔진은 docker-java 기본 API 1.32를 거부한다.
+    systemProperty 'api.version', System.getenv('DOCKER_API_VERSION') ?: '1.44'
     group = 'verification'
     testClassesDirs = sourceSets.test.output.classesDirs
     classpath = sourceSets.test.runtimeClasspath

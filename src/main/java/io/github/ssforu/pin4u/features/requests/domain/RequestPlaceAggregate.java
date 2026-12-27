@@ -52,9 +52,7 @@ public class RequestPlaceAggregate {
     }
 
     public void increaseCount() {
-        if (this.recommendedCount < Integer.MAX_VALUE) {
-            this.recommendedCount += 1;
-        }
+        this.recommendedCount = Math.incrementExact(this.recommendedCount);
         this.lastRecommendedAt = OffsetDateTime.now();
     }
 

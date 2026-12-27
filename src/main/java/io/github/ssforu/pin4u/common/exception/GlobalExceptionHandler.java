@@ -8,11 +8,13 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.NoHandlerFoundException;
@@ -22,6 +24,11 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 public class GlobalExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
+    @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class})
+    public ResponseEntity<ApiResponse<Void>> handleInvalidInput() {
+        return ResponseEntity.badRequest().body(ApiResponse.error("BAD_REQUEST", "invalid request format", null));
+    }
 
     @ExceptionHandler(ApiException.class)
     public ResponseEntity<ApiResponse<Void>> handleApiException(ApiException ex) {
@@ -60,7 +67,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler({NoResourceFoundException.class, NoHandlerFoundException.class})
     public ResponseEntity<ApiResponse<Void>> handleNotFound(Exception ex, HttpServletRequest req) {
         if (log.isDebugEnabled()) {
-            log.debug("[NOT_FOUND] {} {}", req.getMethod(), req.getRequestURI(), ex);
+            log.debug("[NOT_FOUND] {}", req.getMethod());
         }
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
                 .body(ApiResponse.error("NOT_FOUND", "not found", null));
@@ -70,7 +77,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponse<Void>> handleMethodNotSupported(
             HttpRequestMethodNotSupportedException ex, HttpServletRequest req) {
         if (log.isDebugEnabled()) {
-            log.debug("[METHOD_NOT_ALLOWED] {} {}", req.getMethod(), req.getRequestURI(), ex);
+            log.debug("[METHOD_NOT_ALLOWED] {}", req.getMethod());
         }
         return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED)
                 .body(ApiResponse.error("METHOD_NOT_ALLOWED", "method not allowed", null));
@@ -89,6 +96,7 @@ public class GlobalExceptionHandler {
                     case NOT_FOUND -> "NOT_FOUND";
                     case UNAUTHORIZED -> "UNAUTHORIZED";
                     case FORBIDDEN -> "FORBIDDEN";
+                    case PAYLOAD_TOO_LARGE -> "PAYLOAD_TOO_LARGE";
                     case TOO_MANY_REQUESTS -> "RATE_LIMITED";
                     default -> "ERROR";
                 };
@@ -115,14 +123,9 @@ public class GlobalExceptionHandler {
             code = "BAD_REQUEST";
         }
 
-        if (status.is5xxServerError()) {
-            log.warn("[UPSTREAM] {} {} - {}", req.getMethod(), req.getRequestURI(), ex.getMessage());
-        } else if (log.isDebugEnabled()) {
-            log.debug(
-                    "[WEBCLIENT] {} {} - {}", req.getMethod(), req.getRequestURI(), ex.getMessage());
-        }
+        log.warn("External API response status={}", status.value());
         return ResponseEntity.status(status)
-                .body(ApiResponse.error(code, ex.getMessage(), null));
+                .body(ApiResponse.error(code, "external service request failed", null));
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
@@ -145,12 +148,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleUnexpected(
             Exception ex, HttpServletRequest req) {
-        log.error(
-                "[UNEXPECTED] {} {} - {}",
-                req.getMethod(),
-                req.getRequestURI(),
-                ex.getMessage(),
-                ex);
+        log.error("Unexpected {} error ({})", req.getMethod(), ex.getClass().getSimpleName());
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                 .body(ApiResponse.error("INTERNAL_ERROR", "unexpected server error", null));
     }

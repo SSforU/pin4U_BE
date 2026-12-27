@@ -44,11 +44,11 @@ public class GroupMapService {
             }
         }
 
-        var groupReqs = requests.findAllByGroupId(g.getId());
+        var representative = requests.findFirstByGroupIdOrderByCreatedAtAscIdAsc(g.getId());
         var groupBrief = new RequestDetailDtos.GroupBrief(g.getId(), g.getSlug(), g.getName(), g.getImageUrl());
 
         // 그룹 내 요청이 없으면 빈 리스트 반환 (slug는 group 표기)
-        if (groupReqs == null || groupReqs.isEmpty()) {
+        if (representative.isEmpty()) {
             return new RequestDetailDtos.RequestDetailResponse(
                     "group:" + g.getSlug(),
                     new RequestDetailDtos.Station(null, null, null, null, null),
@@ -59,7 +59,7 @@ public class GroupMapService {
         }
 
         // 대표 요청(첫 요청 기준) – 이 요청의 slug를 응답에 실어 프론트가 노트 조회에 사용
-        var first = groupReqs.get(0);
+        var first = representative.orElseThrow();
         var st = stations.findByCode(first.getStationCode())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "station not found for group"));
 

@@ -1,59 +1,42 @@
 package io.github.ssforu.pin4u.features.requests.event;
 
-import io.github.ssforu.pin4u.features.requests.application.AiSummaryService;
-import io.github.ssforu.pin4u.features.requests.domain.AiSummaryJob;
-import io.github.ssforu.pin4u.features.requests.infra.AiSummaryJobRepository;
+import io.github.ssforu.pin4u.features.requests.application.AiSummaryWorker;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
-@Slf4j
 @Component
 @RequiredArgsConstructor
 public class RequestEventListener {
 
-    private final AiSummaryService aiSummaryService;
-    private final AiSummaryJobRepository jobRepository;
+    private final AiSummaryWorker worker;
+
+    @Value("${app.ai.recovery-slug:}")
+    private String recoverySlug;
+
+    @Value("${app.ai.enabled:true}")
+    private boolean aiEnabled;
+
+    @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT)
+    public void enqueue(RequestCreatedEvent event) {
+        worker.enqueue(event.requestSlug());
+    }
 
     @Async("aiTaskExecutor")
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void handleRequestCreated(RequestCreatedEvent event) {
-        String slug = event.requestSlug();
-        log.info("[Async] AI Summary Event Received: slug={}", slug);
+        worker.execute(event.requestSlug(), false);
+    }
 
-        // UNIQUE 제약(request_slug)으로 중복 실행 방지
-        AiSummaryJob job;
-        try {
-            job = jobRepository.save(new AiSummaryJob(slug));
-        } catch (DataIntegrityViolationException e) {
-            log.info("[Async] Job already exists for slug={}, skipping", slug);
-            return;
-        }
-
-        try {
-            job.setStatus(AiSummaryJob.Status.RUNNING);
-            job.setAttempts(job.getAttempts() + 1);
-            jobRepository.save(job);
-
-            aiSummaryService.generateAndSaveSummary(slug);
-
-            job.setStatus(AiSummaryJob.Status.SUCCEEDED);
-            jobRepository.save(job);
-            log.info("[Async] AI Summary Completed: slug={}", slug);
-
-        } catch (Exception e) {
-            log.error("[Async] AI Summary Failed: slug={}, error={}", slug, e.getMessage());
-            job.setStatus(AiSummaryJob.Status.FAILED);
-            job.setLastError(e.getMessage() != null ? e.getMessage().substring(0, Math.min(e.getMessage().length(), 500)) : "unknown");
-            try {
-                jobRepository.save(job);
-            } catch (Exception saveErr) {
-                log.error("[Async] Failed to save job failure status: {}", saveErr.getMessage());
-            }
-        }
+    // 운영자가 명시한 한 건만 재시도한다. 재시작 시 과거 요청 전체가 과금되는 것을 막는다.
+    @Async("aiTaskExecutor")
+    @EventListener(ApplicationReadyEvent.class)
+    public void recover() {
+        if (aiEnabled && !recoverySlug.isBlank()) worker.execute(recoverySlug, true);
     }
 }

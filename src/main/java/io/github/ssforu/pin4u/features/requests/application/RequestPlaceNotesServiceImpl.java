@@ -109,7 +109,7 @@ public class RequestPlaceNotesServiceImpl implements RequestPlaceNotesService {
         try {
             return objectMapper.readValue(json, new TypeReference<List<String>>() {});
         } catch (Exception e) {
-            log.warn("[notes] tags JSON parse failed: {}", e.getMessage());
+            log.warn("[notes] tags JSON parse failed: {}", e.getClass().getSimpleName());
             return Collections.emptyList();
         }
     }

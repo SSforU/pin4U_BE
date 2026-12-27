@@ -48,7 +48,7 @@ public class WebClientConfig {
             return b.build();
         }
 
-        log.info("[KAKAO] enabled. base={}, key.len={}", baseUrl, apiKey.length());
+        log.info("[KAKAO] enabled");
         return b.defaultHeader("Authorization", "KakaoAK " + apiKey).build();
     }
 

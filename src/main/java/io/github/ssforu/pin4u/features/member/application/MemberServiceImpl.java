@@ -1,7 +1,6 @@
 package io.github.ssforu.pin4u.features.member.application;
 
 import io.github.ssforu.pin4u.features.member.domain.User;
-import io.github.ssforu.pin4u.features.member.dto.MemberDtos;
 import io.github.ssforu.pin4u.features.member.infra.UserRepository;
 import java.util.NoSuchElementException;
 import java.util.Optional;
@@ -13,17 +12,6 @@ import org.springframework.transaction.annotation.Transactional;
 public class MemberServiceImpl implements MemberService {
     private final UserRepository repo;
     public MemberServiceImpl(UserRepository repo) { this.repo = repo; }
-
-    @Override
-    @Transactional(readOnly = true)
-    public MemberDtos.UserResponse getFixedUser() {
-        User u = repo.findById(1L).orElseThrow(() ->
-                new IllegalStateException("fixed user(id=1) not seeded"));
-        return new MemberDtos.UserResponse(
-                u.getId(), u.getNickname(), u.getPreferenceText(),
-                u.getCreatedAt(), u.getUpdatedAt()
-        );
-    }
 
     @Override
     @Transactional(readOnly = true)

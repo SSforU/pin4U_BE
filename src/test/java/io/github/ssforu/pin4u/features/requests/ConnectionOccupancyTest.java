@@ -72,7 +72,7 @@ class ConnectionOccupancyTest {
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 }
-                aiSummaryService.generateAndSaveSummary(slug);
+                aiSummaryService.generateAndSaveSummary(slug, 1);
             }));
         }
 

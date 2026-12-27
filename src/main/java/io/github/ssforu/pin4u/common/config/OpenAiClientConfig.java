@@ -1,5 +1,6 @@
 package io.github.ssforu.pin4u.common.config;
 
+import io.github.resilience4j.common.retry.configuration.RetryConfigCustomizer;
 import java.time.Duration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -10,11 +11,21 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.http.client.reactive.ReactorClientHttpConnector;
 import org.springframework.web.reactive.function.client.ExchangeStrategies;
 import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.client.WebClientRequestException;
+import org.springframework.web.reactive.function.client.WebClientResponseException;
 import reactor.netty.http.client.HttpClient;
 
 @Configuration
 public class OpenAiClientConfig {
     private static final Logger log = LoggerFactory.getLogger(OpenAiClientConfig.class);
+
+    @Bean
+    RetryConfigCustomizer summaryRetryPolicy() {
+        return RetryConfigCustomizer.of("summary", builder -> builder.retryOnException(error ->
+                error instanceof WebClientRequestException
+                        || (error instanceof WebClientResponseException response
+                            && response.getStatusCode().is5xxServerError())));
+    }
 
     @Bean
     @Qualifier("openaiWebClient")
