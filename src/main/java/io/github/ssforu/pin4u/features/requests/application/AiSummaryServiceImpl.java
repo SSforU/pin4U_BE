@@ -20,7 +20,7 @@ public class AiSummaryServiceImpl implements AiSummaryService {
     private boolean aiEnabled;
 
     @Override
-    public Result generateAndSaveSummary(String requestSlug) {
+    public Result generateAndSaveSummary(String requestSlug, int attempt) {
         if (!aiEnabled) return Result.SKIPPED;
         var targets = txHelper.loadTargets(requestSlug);
         if (targets.isEmpty()) return Result.SKIPPED;
@@ -33,7 +33,10 @@ public class AiSummaryServiceImpl implements AiSummaryService {
                 failed = true;
                 continue;
             }
-            txHelper.saveSummary(target.placeId(), summary.get());
+            if (!txHelper.saveSummary(requestSlug, attempt, target.placeId(), summary.get())) {
+                // 이미 다른 실행으로 넘어간 작업은 다음 장소를 호출하지 않는다.
+                return Result.SKIPPED;
+            }
         }
         return failed ? Result.FAILED : Result.SUCCEEDED;
     }

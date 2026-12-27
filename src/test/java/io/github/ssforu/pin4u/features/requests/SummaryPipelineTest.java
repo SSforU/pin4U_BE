@@ -2,6 +2,9 @@ package io.github.ssforu.pin4u.features.requests;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -12,8 +15,11 @@ import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import io.github.ssforu.pin4u.TestcontainersConfiguration;
 import io.github.ssforu.pin4u.common.auth.AuthTokenProvider;
 import io.github.ssforu.pin4u.features.RecommendationFixture;
+import io.github.ssforu.pin4u.features.requests.application.AiSummaryServiceImpl;
+import io.github.ssforu.pin4u.features.requests.application.AiSummaryTxHelper;
 import io.github.ssforu.pin4u.features.requests.application.AiSummaryWorker;
 import io.github.ssforu.pin4u.features.requests.application.RequestPlaceNotesService;
+import io.github.ssforu.pin4u.features.requests.application.SummaryClient;
 import io.github.ssforu.pin4u.features.requests.domain.AiSummaryJob;
 import io.github.ssforu.pin4u.features.requests.dto.RequestPlaceNotesDtos.CreateRequest;
 import io.github.ssforu.pin4u.features.requests.dto.RequestPlaceNotesDtos.PlaceItem;
@@ -22,10 +28,14 @@ import jakarta.servlet.http.Cookie;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -33,6 +43,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -60,6 +71,7 @@ class SummaryPipelineTest {
 
     @Autowired RequestPlaceNotesService requests;
     @Autowired AiSummaryWorker worker;
+    @Autowired AiSummaryTxHelper summaryTransactions;
     @Autowired AiSummaryJobRepository jobs;
     @Autowired JdbcTemplate jdbc;
     @Autowired MockMvc mvc;
@@ -172,6 +184,56 @@ class SummaryPipelineTest {
         worker.execute(slug, true);
         assertThat(completed(slug).getAttempts()).isEqualTo(2);
         assertThat(server.getRequestCount()).isEqualTo(calls);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void onlyCurrentAttemptMaySaveTheSummary(boolean oldFinishesFirst) throws Exception {
+        server.enqueue(new MockResponse().setResponseCode(400));
+        String slug = create(data.first());
+        assertThat(completed(slug).getStatus()).isEqualTo(AiSummaryJob.Status.FAILED);
+        var started = new CountDownLatch(2);
+        var oldStarted = new CountDownLatch(1);
+        var releaseOld = new CountDownLatch(1);
+        var releaseNew = new CountDownLatch(1);
+        var client = mock(SummaryClient.class);
+        when(client.complete(anyMap())).thenAnswer(call -> {
+            boolean old = oldStarted.getCount() == 1;
+            oldStarted.countDown();
+            started.countDown();
+            assertThat((old ? releaseOld : releaseNew).await(10, TimeUnit.SECONDS)).isTrue();
+            return old ? "이전 실행" : "현재 실행";
+        });
+        var service = new AiSummaryServiceImpl(client, summaryTransactions);
+        ReflectionTestUtils.setField(service, "aiEnabled", true);
+        var runner = new AiSummaryWorker(jdbc, service);
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            var old = pool.submit(() -> runner.execute(slug, true));
+            assertThat(oldStarted.await(10, TimeUnit.SECONDS)).isTrue();
+            jdbc.update("UPDATE ai_summary_job SET updated_at=now()-interval '31 minutes' WHERE request_slug=?", slug);
+            var current = pool.submit(() -> runner.execute(slug, true));
+            assertThat(started.await(10, TimeUnit.SECONDS)).isTrue();
+            if (oldFinishesFirst) {
+                releaseOld.countDown();
+                old.get(10, TimeUnit.SECONDS);
+                assertThat(summaryCount(slug)).isZero();
+                assertThat(jobs.findByRequestSlug(slug).orElseThrow().getStatus()).isEqualTo(AiSummaryJob.Status.RUNNING);
+            }
+            releaseNew.countDown();
+            current.get(10, TimeUnit.SECONDS);
+            releaseOld.countDown();
+            old.get(10, TimeUnit.SECONDS);
+            assertThat(summaryCount(slug)).isOne();
+            assertThat(jdbc.queryForObject("SELECT summary_text FROM place_summaries WHERE external_id=?",
+                    String.class, data.first())).isEqualTo("현재 실행");
+            assertThat(completed(slug).getStatus()).isEqualTo(AiSummaryJob.Status.SUCCEEDED);
+            assertThat(completed(slug).getAttempts()).isEqualTo(3);
+        } finally {
+            releaseOld.countDown();
+            releaseNew.countDown();
+            pool.shutdownNow();
+        }
     }
 
     private String create(String... ids) {

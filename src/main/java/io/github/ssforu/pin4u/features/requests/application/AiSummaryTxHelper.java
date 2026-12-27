@@ -1,6 +1,8 @@
 package io.github.ssforu.pin4u.features.requests.application;
 
 import io.github.ssforu.pin4u.features.places.infra.PlaceSummaryRepository;
+import io.github.ssforu.pin4u.features.requests.domain.AiSummaryJob;
+import io.github.ssforu.pin4u.features.requests.infra.AiSummaryJobRepository;
 import io.github.ssforu.pin4u.features.requests.infra.RequestPlaceAggregateRepository;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -22,6 +24,7 @@ public class AiSummaryTxHelper {
 
     private final RequestPlaceAggregateRepository rpaRepository;
     private final PlaceSummaryRepository placeSummaryRepository;
+    private final AiSummaryJobRepository jobs;
 
     public record Target(Long placeId, String placeName, String categoryName) {}
 
@@ -33,7 +36,12 @@ public class AiSummaryTxHelper {
     }
 
     @Transactional
-    public void saveSummary(Long placeId, String summaryText) {
+    public boolean saveSummary(String slug, int attempt, Long placeId, String summaryText) {
+        // 확인 직후 복구 작업이 같은 행을 다시 선점하지 못하도록 저장이 끝날 때까지만 잠근다.
+        if (jobs.findByRequestSlugAndStatusAndAttempts(slug, AiSummaryJob.Status.RUNNING, attempt).isEmpty()) {
+            return false;
+        }
         placeSummaryRepository.insertIfAbsent(placeId, summaryText);
+        return true;
     }
 }

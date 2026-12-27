@@ -15,7 +15,7 @@ class AiSummaryServiceTransactionTest {
 
     @Test
     void generateAndSaveSummary_hasNoTransactionalAnnotation() throws Exception {
-        Method method = AiSummaryServiceImpl.class.getMethod("generateAndSaveSummary", String.class);
+        Method method = AiSummaryServiceImpl.class.getMethod("generateAndSaveSummary", String.class, int.class);
         Transactional txAnnotation = method.getAnnotation(Transactional.class);
 
         assertThat(txAnnotation)
@@ -35,7 +35,7 @@ class AiSummaryServiceTransactionTest {
 
     @Test
     void txHelper_saveSummary_isWriteTransaction() throws Exception {
-        Method method = AiSummaryTxHelper.class.getMethod("saveSummary", Long.class, String.class);
+        Method method = AiSummaryTxHelper.class.getMethod("saveSummary", String.class, int.class, Long.class, String.class);
         Transactional tx = method.getAnnotation(Transactional.class);
 
         assertThat(tx).isNotNull();

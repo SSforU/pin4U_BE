@@ -7,7 +7,7 @@ public interface AiSummaryService {
 
     enum Result { SUCCEEDED, FAILED, SKIPPED }
 
-    Result generateAndSaveSummary(String requestSlug);
+    Result generateAndSaveSummary(String requestSlug, int attempt);
 
     /**
      * evidence 정보를 바탕으로 요약을 시도합니다. 실패하면 Optional.empty().

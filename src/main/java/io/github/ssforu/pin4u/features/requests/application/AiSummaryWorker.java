@@ -40,7 +40,7 @@ public class AiSummaryWorker {
         Result result;
         String error = null;
         try {
-            result = service.generateAndSaveSummary(slug);
+            result = service.generateAndSaveSummary(slug, attempts.get(0));
             if (result == Result.FAILED) error = "SUMMARY_UNAVAILABLE";
         } catch (Exception e) {
             log.warn("Summary job failed ({})", e.getClass().getSimpleName());
